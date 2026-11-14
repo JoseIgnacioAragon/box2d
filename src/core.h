@@ -5,6 +5,8 @@
 
 #include "box2d/base.h"
 
+#include <string.h>
+
 // clang-format off
 
 // for performance comparisons
@@ -132,18 +134,15 @@
 #define B2_SNOOP_TOI_COUNTERS 0
 #endif
 
-#ifdef __cplusplus
-#define B2_TYPE_OF( A ) decltype( A )
-#else
-#define B2_TYPE_OF( A ) __typeof__( A )
-#endif
-
+// Swap two same-size lvalues through a byte buffer. Avoids __typeof__ so it builds on any C compiler.
 #define B2_SWAP( x, y )                                                                                                          \
 	do                                                                                                                           \
 	{                                                                                                                            \
-		B2_TYPE_OF( x ) B2_SWAP_TEMP = x;                                                                                        \
-		x = y;                                                                                                                   \
-		y = B2_SWAP_TEMP;                                                                                                        \
+		_Static_assert( sizeof( x ) == sizeof( y ), "size mismatch" );                                                           \
+		char B2_SWAP_TEMP[sizeof( x )];                                                                                          \
+		memcpy( B2_SWAP_TEMP, &( x ), sizeof( x ) );                                                                             \
+		memcpy( &( x ), &( y ), sizeof( x ) );                                                                                   \
+		memcpy( &( y ), B2_SWAP_TEMP, sizeof( x ) );                                                                             \
 	}                                                                                                                            \
 	while ( 0 )
 
