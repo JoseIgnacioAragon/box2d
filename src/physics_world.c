@@ -39,6 +39,22 @@ _Static_assert( B2_MAX_WORLDS > 0, "must be 1 or more" );
 _Static_assert( B2_MAX_WORLDS < UINT16_MAX, "B2_MAX_WORLDS limit exceeded" );
 static b2World b2_worlds[B2_MAX_WORLDS];
 
+// Held while a slot of b2_worlds is claimed or released, so worlds can be created and destroyed from any thread.
+static b2AtomicInt b2_worldTableLock;
+
+static void b2LockWorldTable( void )
+{
+	while ( b2AtomicCompareExchangeInt( &b2_worldTableLock, 0, 1 ) == false )
+	{
+		b2Pause();
+	}
+}
+
+static void b2UnlockWorldTable( void )
+{
+	b2AtomicStoreInt( &b2_worldTableLock, 0 );
+}
+
 static b2World* b2GetUnlockedWorldFromId( b2WorldId id )
 {
 	B2_ASSERT( 1 <= id.index1 && id.index1 <= B2_MAX_WORLDS );
@@ -159,6 +175,8 @@ b2WorldId b2CreateWorld( const b2WorldDef* def )
 		b2Log( "Denormal flushing is enabled, determinism not supported" );
 	}
 
+	b2LockWorldTable();
+
 	int worldId = B2_NULL_INDEX;
 	for ( int i = 0; i < B2_MAX_WORLDS; ++i )
 	{
@@ -171,6 +189,7 @@ b2WorldId b2CreateWorld( const b2WorldDef* def )
 
 	if ( worldId == B2_NULL_INDEX )
 	{
+		b2UnlockWorldTable();
 		return (b2WorldId){ 0 };
 	}
 
@@ -182,6 +201,8 @@ b2WorldId b2CreateWorld( const b2WorldDef* def )
 	world->worldId = (uint16_t)worldId;
 	world->generation = generation;
 	world->inUse = true;
+
+	b2UnlockWorldTable();
 
 	world->stack = b2CreateStack( b2MaxInt( 2048, def->capacity.arenaByteCount ) );
 	b2CreateBroadPhase( &world->broadPhase, &def->capacity );
@@ -423,10 +444,12 @@ void b2DestroyWorld( b2WorldId worldId )
 	b2DestroyStack( &world->stack );
 
 	// Wipe world but preserve generation
+	b2LockWorldTable();
 	uint16_t generation = world->generation;
 	*world = (b2World){ 0 };
 	world->worldId = 0;
 	world->generation = generation + 1;
+	b2UnlockWorldTable();
 }
 
 static inline float b2RelativeCos( b2Rot a, b2Rot b )
